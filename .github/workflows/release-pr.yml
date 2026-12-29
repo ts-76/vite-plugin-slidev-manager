@@ -26,6 +26,9 @@ jobs:
           manifest-file: .release-please-manifest.json
           skip-github-release: true
 
+      - name: Manual release checklist
+        run: |
+          echo 'After merging, confirm the matching GitHub Release and tag point to the reviewed commit. Replace autorelease: pending with autorelease: tagged on the merged PR before preparing another release.' >> "$GITHUB_STEP_SUMMARY"
       - id: candidate
         if: steps.release.outputs.prs_created == 'true'
         env:
