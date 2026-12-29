@@ -1,0 +1,12 @@
+{
+    "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+    "bootstrap-sha": "d585e120202f6b92c5045fb46b144694aee7ab53",
+    "packages": {
+        ".": {
+            "release-type": "node",
+            "package-name": "vite-plugin-slidev-manager",
+            "include-component-in-tag": false,
+            "include-v-in-tag": true
+        }
+    }
+}

@@ -1,0 +1,66 @@
+name: Prepare release PR
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-pr
+  cancel-in-progress: false
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      sha: ${{ steps.candidate.outputs.sha }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          target-branch: main
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-release: true
+
+      - id: candidate
+        if: steps.release.outputs.prs_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PRS: ${{ steps.release.outputs.prs }}
+        run: |
+          number=$(jq -er 'select(length == 1) | .[0].number' <<< "$RELEASE_PRS")
+          [[ "$number" =~ ^[1-9][0-9]*$ ]] || exit 1
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" | jq -er --arg repo "$GITHUB_REPOSITORY" '
+            select(.state == "open" and .base.ref == "main" and .head.repo.full_name == $repo
+              and .user.login == "github-actions[bot]" and (.head.ref | startswith("release-please--")))
+            | .head.sha')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: prepare
+    if: needs.prepare.outputs.sha != ''
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VP_GIT_HOOKS: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - run: git rev-parse HEAD
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76
+        with:
+          node-version: '24'
+          run-install: false
+      - run: vp install --frozen-lockfile
+      - run: vp run verify:release
+      - run: vp run release:plan
+      - run: vp run release:dry-run
