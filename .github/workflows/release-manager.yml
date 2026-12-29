@@ -1,6 +1,7 @@
 name: Release Manager
 
 on:
+    workflow_dispatch:
     push:
         branches:
             - main
@@ -14,7 +15,7 @@ concurrency:
 
 jobs:
     check:
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]')
+        if: github.event_name == 'pull_request' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]')
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v4
@@ -32,7 +33,9 @@ jobs:
 
     release:
         needs: check
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]'
+        outputs:
+            unpublished: ${{ steps.registry.outputs.unpublished }}
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]'
         runs-on: ubuntu-latest
         permissions:
             contents: write
@@ -62,9 +65,38 @@ jobs:
                   git tag -a "v${{ steps.package.outputs.version }}" -m "v${{ steps.package.outputs.version }}"
                   git push origin "v${{ steps.package.outputs.version }}"
 
+            - name: Check whether npm needs a release before requesting approval
+              id: registry
+              run: |
+                  version=$(node -p "require('./package.json').version")
+                  status=$(curl -sS --retry 2 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/vite-plugin-slidev-manager/$version")
+                  case "$status" in
+                      200) echo "unpublished=false" >> "$GITHUB_OUTPUT" ;;
+                      404) echo "unpublished=true" >> "$GITHUB_OUTPUT" ;;
+                      *) echo "::error::Unexpected registry status $status"; exit 1 ;;
+                  esac
+
+    approval-policy:
+      if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+      runs-on: ubuntu-latest
+      permissions:
+        actions: read
+        contents: read
+      steps:
+        - name: Require the protected npm environment
+          env:
+            GH_TOKEN: ${{ github.token }}
+          run: |
+            gh api "repos/$GITHUB_REPOSITORY/environments/npm-production" | jq -e '
+              .can_admins_bypass == false and
+              .deployment_branch_policy.custom_branch_policies == true and
+              any(.protection_rules[]; .type == "required_reviewers" and .prevent_self_review == true
+                and [.reviewers[].reviewer.id] == [108617014])'
+
     publish:
-        needs: release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]'
+        environment: npm-production
+        needs: [release, approval-policy]
+        if: needs.release.outputs.unpublished == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]'
         runs-on: ubuntu-latest
         permissions:
             contents: write
@@ -100,11 +132,13 @@ jobs:
             - name: Check npm package version
               id: npm
               run: |
-                  if npm view "${{ steps.package.outputs.name }}@${{ steps.package.outputs.version }}" version >/dev/null 2>&1; then
-                      echo "published=true" >> "$GITHUB_OUTPUT"
-                  else
-                      echo "published=false" >> "$GITHUB_OUTPUT"
-                  fi
+                  version=$(node -p "require('./package.json').version")
+                  status=$(curl -sS --retry 2 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/vite-plugin-slidev-manager/$version")
+                  case "$status" in
+                      200) echo "published=true" >> "$GITHUB_OUTPUT" ;;
+                      404) echo "published=false" >> "$GITHUB_OUTPUT" ;;
+                      *) echo "::error::Unexpected registry status $status"; exit 1 ;;
+                  esac
             - name: Publish to npm with trusted publishing
-              run: npm publish --access public
+              run: npm publish --provenance --access public
               if: steps.npm.outputs.published != 'true'

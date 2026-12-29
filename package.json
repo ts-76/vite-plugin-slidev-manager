@@ -34,7 +34,11 @@
         "release": "changelogen --release --no-authors",
         "fmt": "vp fmt .",
         "fmt:check": "vp fmt --check",
-        "verify": "vp run lint && vp run fmt:check && vp run test && vp run build"
+        "verify": "vp run lint && vp run fmt:check && vp run test && vp run build",
+        "verify:release": "vp run verify",
+        "release:plan": "node .github/release-registry.mjs plan",
+        "release:dry-run": "vp run verify && npm pack --dry-run --ignore-scripts --json .",
+        "release:verify": "node .github/release-registry.mjs verify"
     },
     "dependencies": {
         "ink": "^6.8.0",
