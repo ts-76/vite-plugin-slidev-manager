@@ -6,13 +6,13 @@ import { loadPresentationMetadata } from '../src/presentation/metadata-loader.js
 
 vi.mock('node:fs/promises');
 
+function normalizePath(filePath: unknown): string {
+    return String(filePath).replace(/\\/g, '/');
+}
+
 describe('loadPresentationMetadata', () => {
     const mockCwd = '/mock/cwd';
     const presentationsDir = path.join(mockCwd, 'presentations');
-
-    function normalizePath(filePath: unknown): string {
-        return String(filePath).replace(/\\/g, '/');
-    }
 
     beforeEach(() => {
         vi.spyOn(process, 'cwd').mockReturnValue(mockCwd);

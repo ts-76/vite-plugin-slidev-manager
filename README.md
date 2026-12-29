@@ -149,8 +149,8 @@ See `fixture/README.md` for setup and run instructions.
 ## Development
 
 ```bash
-bun install
-bun run test
-bun run lint
-bun run build
+vp install --frozen-lockfile
+vp run test
+vp run lint
+vp run build
 ```
